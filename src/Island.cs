@@ -190,7 +190,9 @@ namespace DynamicIslandApp
         /* 联动 · 自动发布器（独立开关，默认开）：只读它写的 live.json */
         internal readonly PublishLink _pub = new PublishLink();
         internal bool _pubLink = true;
-        internal bool _idleSong = false;   // 收起时是否也显示歌名（默认关）
+        internal bool _idleSong = true;   // 收起时显示歌名（最多 15 秒，到点自己退回时间）
+        internal DateTime _songHold = DateTime.MinValue;   // 歌名在胶囊上最多占到这一刻，到点自动退回时间
+        bool _songOn;   // 当前胶囊是否正在显示歌名（用于宽度切换）
         DateTime _pubPollAt = DateTime.MinValue;
         // 长名字放不下时的横向流动
         float _marqueePos, _marqueeW;
@@ -315,6 +317,8 @@ namespace DynamicIslandApp
         bool _mediaOn;
         string _mApp = "", _mTitle = "", _mArtist = "", _mStatus = "";
         bool _mPlaying;
+        string _mOldTitle = "";
+        bool _mWasPlaying;
         double _mPos, _mDur;
         DateTime _mPosStamp = DateTime.MinValue;
         Process _mediaProc;
@@ -398,6 +402,7 @@ namespace DynamicIslandApp
                     _mPlaying = true;
                     _mPos = 72; _mDur = 269;
                     _mApp = "demo";
+                    _songHold = DateTime.Now.AddSeconds(15);
                 }
                 Mode m = expanded ? Mode.Expanded : (notify ? Mode.Notify : Mode.Idle);
                 if (notify) { _notice = new Notice("clip", "已复制到剪贴板", "智能体提示消息"); }
@@ -431,7 +436,7 @@ namespace DynamicIslandApp
 
         Geo IdleGeo()
         {
-            float w = ((_mediaOn && _idleSong) ? Math.Max(IDLEM_W, 200f) : (_showWeather ? IDLE_W : 118f)) * _idleScale;
+            float w = ((_mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold) ? Math.Max(IDLEM_W, 200f) : (_showWeather ? IDLE_W : 118f)) * _idleScale;
             // 发布中：胶囊整条让给「正在跑的那个应用名」，比平时宽一些
             if (_pubLink && _pub.Running) w = Math.Max(w, 248f * _idleScale);
             return new Geo(PAD + (EXP_W - w) / 2f, PAD, w, IDLE_H, IDLE_R);
@@ -630,7 +635,12 @@ namespace DynamicIslandApp
             if ((now - _lastBreath).TotalMilliseconds > 60)
             {
                 _lastBreath = now;
-                if (_mode == Mode.Idle) { _breathPhase += 0.10f; need = true; }
+                if (_mode == Mode.Idle)
+                {
+                    _breathPhase += 0.10f; need = true;
+                    bool songNow = _mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold;
+                    if (songNow != _songOn) { _songOn = songNow; RetargetIdle(); }   // 歌名上场/到点下场都要换成对应宽度
+                }
                 else if (_mode == Mode.Expanded && _mediaOn && _mPlaying) need = true;
                 else if (_mode == Mode.Idle && _pubLink && _pub.Running) need = true;
             }
@@ -1144,6 +1154,11 @@ namespace DynamicIslandApp
                         _mApp = app;
                         _mStatus = status;
                         _mPlaying = status == "Playing";
+                        // 换了歌或重新开始播放：歌名重新计时（最多 15 秒），到点自己退回时间/天气
+                        if (_mPlaying && (title != _mOldTitle || !_mWasPlaying))
+                            _songHold = DateTime.Now.AddSeconds(15);
+                        _mOldTitle = title;
+                        _mWasPlaying = _mPlaying;
                         if (!double.IsNaN(pos)) _mPos = pos;
                         if (!double.IsNaN(dur)) _mDur = dur;
                         _mPosStamp = DateTime.Now;
@@ -2097,7 +2112,7 @@ namespace DynamicIslandApp
             }
 
             // 歌名只在设置里打开「收起时也显示歌名」时才上胶囊，默认胶囊照常显示时间/天气
-            if (_mediaOn && _idleSong)
+            if (_mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold)
             {
                 Color noteColor = _mPlaying ? Accent : Ink2;
                 DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
