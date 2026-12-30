@@ -195,6 +195,8 @@ namespace DynamicIslandApp
         float _marqueePos, _marqueeW;
         string _marqueeKey = "";
         bool _marqueeOn;
+        bool _pubLiveOn;   // 上一帧的「联动块在不在显示」，用于发布结束后主动切回默认
+        DateTime _pubDoneCheck = DateTime.MinValue;
         internal float _lowBat = 20f, _statAlpha = 1f;
         internal int _expandMode = 0;        // 0=点击展开 1=悬停展开 2=一直展开
         internal int _feelIdx = 1;            // 玻璃手感预设
@@ -654,6 +656,30 @@ namespace DynamicIslandApp
                 else if (!wasRun && _pub.Running)
                 {
                     RetargetIdle();
+                }
+            }
+
+            /* 联动 · 发布结束（或发完那 8 秒提示到点、或对方写了 idle）后，主动切回默认界面 */
+            if (_pubLink)
+            {
+                bool liveNow = _pub.Live;
+                if (liveNow != _pubLiveOn)
+                {
+                    _pubLiveOn = liveNow;
+                    _marqueeKey = "";
+                    _marqueeOn = false;
+                    need = true;
+                    RetargetIdle();
+                    RetargetExpanded();
+                }
+                else if (liveNow && _pub.State == "done")
+                {
+                    // 提示期里至少每 300ms 复检一次，8 秒一到立刻退回默认，不等下一次内容变化
+                    if ((now - _pubDoneCheck).TotalMilliseconds > 300)
+                    {
+                        _pubDoneCheck = now;
+                        if (!_pub.Live) { _pubLiveOn = false; need = true; RetargetIdle(); RetargetExpanded(); }
+                    }
                 }
             }
 
