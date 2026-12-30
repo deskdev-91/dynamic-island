@@ -13,6 +13,7 @@ $manifestPath = Join-Path $src 'desktop\app.manifest'
 $codePath = Join-Path $src 'src\Island.cs'
 $glassPath = Join-Path $src 'src\Glass.cs'
 $settingsPath = Join-Path $src 'src\SettingsForm.cs'
+$pickerPath = Join-Path $src 'src\SelfColorPickerForm.cs'
 $pollPath = Join-Path $src 'src\media-poll.ps1'
 $ctlPath = Join-Path $src 'src\media-ctl.ps1'
 
@@ -48,7 +49,8 @@ $compilerArgs = @(
     '/r:System.Net.Http.dll',
     $codePath,
     $glassPath,
-    $settingsPath
+    $settingsPath,
+    $pickerPath
 )
 
 & $csc @compilerArgs

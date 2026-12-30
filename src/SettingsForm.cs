@@ -664,7 +664,7 @@ namespace DynamicIslandApp
                     }
                     else if (r.Kind == 4)
                     {
-                        for (int i = 0; i < 6; i++)
+                        for (int i = 0; i < 7; i++)
                         {
                             int s = SwatchAt(CX0 + 25f + i * 46f, r.Y + 27f, r);
                             if (s != i) sb.AppendLine("  SWATCH " + i + " BAD -> " + s);
@@ -896,7 +896,7 @@ namespace DynamicIslandApp
 
         int SwatchAt(float x, float y, Row r)
         {
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
                 float cx = CX0 + 25f + i * 46f;
                 float cy = r.Y + 27f;
@@ -960,7 +960,19 @@ namespace DynamicIslandApp
                 if (r.Kind == 4)
                 {
                     int sw = SwatchAt(x, y, r);
-                    if (sw >= 0) { _host._accentIdx = sw; Touch(true); }
+                    if (sw == IslandForm.AccentSetA.Length)
+                    {
+                        Color start = _host._hasCustomAccent ? _host._customAccent : IslandForm.Accent;
+                        using (SelfColorPickerForm dlg = new SelfColorPickerForm(start, true))
+                        {
+                            if (dlg.ShowDialog(this) == DialogResult.OK)
+                            {
+                                _host.SetCustomAccent(dlg.SelectedColor);
+                                Touch(true);
+                            }
+                        }
+                    }
+                    else if (sw >= 0) { _host._accentIdx = sw; Touch(true); }
                     return;
                 }
                 if (r.Kind == 0)
@@ -1401,14 +1413,17 @@ namespace DynamicIslandApp
 
         void DrawSwatches(Graphics g, Row r)
         {
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 7; i++)
             {
                 float cx = CX0 + 25f + i * 46f;
                 float cy = r.Y + 27f;
+                bool custom = i == IslandForm.AccentSetA.Length;
                 bool sel = i == _host._accentIdx;
                 bool hot = i == _hoverSwatch;
 
-                Color c = IslandForm.AccentSetA[i];
+                Color c = custom
+                    ? (_host._hasCustomAccent ? _host._customAccent : Color.FromArgb(118, 132, 154))
+                    : IslandForm.AccentSetA[i];
                 if (sel)
                 {
                     using (SolidBrush halo = new SolidBrush(Color.FromArgb(60, c.R, c.G, c.B)))
@@ -1423,6 +1438,17 @@ namespace DynamicIslandApp
                 }
                 using (SolidBrush b = new SolidBrush(c))
                     g.FillEllipse(b, cx - 13f, cy - 13f, 26f, 26f);
+
+                if (custom && !_host._hasCustomAccent)
+                {
+                    using (Pen plus = new Pen(Color.White, 1.8f))
+                    {
+                        plus.StartCap = LineCap.Round;
+                        plus.EndCap = LineCap.Round;
+                        g.DrawLine(plus, cx - 5f, cy, cx + 5f, cy);
+                        g.DrawLine(plus, cx, cy - 5f, cx, cy + 5f);
+                    }
+                }
             }
 
         }

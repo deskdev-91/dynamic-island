@@ -180,6 +180,8 @@ namespace DynamicIslandApp
         internal float _idleScale = 1f;
         internal float _animSpeed = 1f;
         internal int _accentIdx = 0;
+        internal Color _customAccent = Color.Empty;
+        internal bool _hasCustomAccent;
         internal bool _showCpu = true, _showMem = true, _showPower = true;
         internal bool _showCover = true, _showProgress = true;
         internal bool _showArtist = true, _showTime = true;
@@ -258,10 +260,27 @@ namespace DynamicIslandApp
 
         internal void ApplyAccent()
         {
+            if (_accentIdx == AccentSetA.Length && _hasCustomAccent)
+            {
+                Accent = _customAccent;
+                Accent2 = Color.FromArgb(255,
+                    Math.Max(0, _customAccent.R - 34),
+                    Math.Max(0, _customAccent.G - 34),
+                    Math.Max(0, _customAccent.B - 34));
+                return;
+            }
             int i = _accentIdx;
             if (i < 0 || i >= AccentSetA.Length) i = 0;
             Accent = AccentSetA[i];
             Accent2 = AccentSetB[i];
+        }
+
+        internal void SetCustomAccent(Color c)
+        {
+            _customAccent = c;
+            _hasCustomAccent = true;
+            _accentIdx = AccentSetA.Length;
+            ApplyAccent();
         }
 
         float AnimDur { get { return ANIM_DUR / Math.Max(0.4f, _animSpeed); } }
@@ -1577,6 +1596,16 @@ namespace DynamicIslandApp
                 v = ExtractNumber(json, "idleScale", -1); if (v >= 0.5) _idleScale = (float)v;
                 v = ExtractNumber(json, "animSpeed", -1); if (v > 0) _animSpeed = (float)v;
                 v = ExtractNumber(json, "accent", -1); if (v >= 0) _accentIdx = (int)v;
+                string customAccentHex = ExtractString(json, "customAccent");
+                if (!string.IsNullOrEmpty(customAccentHex))
+                {
+                    try
+                    {
+                        _customAccent = ColorTranslator.FromHtml(customAccentHex);
+                        _hasCustomAccent = true;
+                    }
+                    catch { }
+                }
                 v = ExtractNumber(json, "showCpu", -1); if (v >= 0) _showCpu = v > 0.5;
                 v = ExtractNumber(json, "showMem", -1); if (v >= 0) _showMem = v > 0.5;
                 v = ExtractNumber(json, "showPower", -1); if (v >= 0) _showPower = v > 0.5;
@@ -1647,6 +1676,7 @@ namespace DynamicIslandApp
                 sb.Append("  \"idleScale\": " + _idleScale.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"animSpeed\": " + _animSpeed.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"accent\": " + _accentIdx + ",\r\n");
+                sb.Append("  \"customAccent\": \"" + (_hasCustomAccent ? ColorTranslator.ToHtml(_customAccent) : "") + "\",\r\n");
                 sb.Append("  \"showCpu\": " + (_showCpu ? "1" : "0") + ",\r\n");
                 sb.Append("  \"showMem\": " + (_showMem ? "1" : "0") + ",\r\n");
                 sb.Append("  \"showPower\": " + (_showPower ? "1" : "0") + ",\r\n");
