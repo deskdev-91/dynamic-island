@@ -629,6 +629,7 @@ namespace DynamicIslandApp
                 _lastBreath = now;
                 if (_mode == Mode.Idle) { _breathPhase += 0.10f; need = true; }
                 else if (_mode == Mode.Expanded && _mediaOn && _mPlaying) need = true;
+                else if (_mode == Mode.Idle && _pubLink && _pub.Running) need = true;
             }
 
             /* 联动 · 自动发布器：0.7 秒读一次它的实时进度 */
@@ -2051,10 +2052,23 @@ namespace DynamicIslandApp
             float cy = y + h / 2f;
 
             bool mediaPub = _pubLink && _pub.Running;
+            // 发布中：左侧换成琥珀色呼吸点，别让人误以为还在放音乐
+            bool pubPulse = _pubLink && _pub.Running;
             if (_mediaOn)
             {
-                Color noteColor = _mPlaying ? Accent : Ink2;
-                DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
+                if (pubPulse)
+                {
+                    float pl = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
+                    using (SolidBrush gl = new SolidBrush(Ca(Warn, (0.10f + 0.14f * pl) * a)))
+                        g.FillEllipse(gl, x + 19f - 4.6f, cy - 4.6f, 9.2f, 9.2f);
+                    using (SolidBrush dt = new SolidBrush(Ca(Warn, a)))
+                        g.FillEllipse(dt, x + 19f - 3.2f, cy - 3.2f, 6.4f, 6.4f);
+                }
+                else
+                {
+                    Color noteColor = _mPlaying ? Accent : Ink2;
+                    DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
+                }
                 // 发布中：胶囊这一条只报「正在跑的那一个应用」，一个一条；名字长了就流动
                 if (mediaPub)
                     DrawScrollText(g, _pub.Current.Length > 0 ? _pub.Current : "正在检查改动…",
