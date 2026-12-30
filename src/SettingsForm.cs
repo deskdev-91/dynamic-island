@@ -335,6 +335,7 @@ namespace DynamicIslandApp
             p = NewPage("媒体", "歌曲信息读取与播放控制");
             y = TOPY;
             y = AddToggle(p, y, "显示音乐卡片", delegate { return _host._showMusic; }, delegate(bool v) { _host._showMusic = v; });
+            y = AddToggle(p, y, "收起时也显示歌名（默认关，胶囊照常显示时间）", delegate { return _host._idleSong; }, delegate(bool v) { _host._idleSong = v; });
             y = AddSlider(p, y + 4f, "轮询间隔（毫秒）", 300f, 3000f, "0",
                 delegate { return _host._pollMs; }, delegate(float v) { _host._pollMs = v; });
             y = AddToggle(p, y, "显示歌手名", delegate { return _host._showArtist; }, delegate(bool v) { _host._showArtist = v; });

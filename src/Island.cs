@@ -190,6 +190,7 @@ namespace DynamicIslandApp
         /* 联动 · 自动发布器（独立开关，默认开）：只读它写的 live.json */
         internal readonly PublishLink _pub = new PublishLink();
         internal bool _pubLink = true;
+        internal bool _idleSong = false;   // 收起时是否也显示歌名（默认关）
         DateTime _pubPollAt = DateTime.MinValue;
         // 长名字放不下时的横向流动
         float _marqueePos, _marqueeW;
@@ -430,7 +431,7 @@ namespace DynamicIslandApp
 
         Geo IdleGeo()
         {
-            float w = (_mediaOn ? IDLEM_W : (_showWeather ? IDLE_W : 118f)) * _idleScale;
+            float w = ((_mediaOn && _idleSong) ? Math.Max(IDLEM_W, 200f) : (_showWeather ? IDLE_W : 118f)) * _idleScale;
             // 发布中：胶囊整条让给「正在跑的那个应用名」，比平时宽一些
             if (_pubLink && _pub.Running) w = Math.Max(w, 248f * _idleScale);
             return new Geo(PAD + (EXP_W - w) / 2f, PAD, w, IDLE_H, IDLE_R);
@@ -1721,6 +1722,7 @@ namespace DynamicIslandApp
                 v = ExtractNumber(json, "noticeSec", -1); if (v > 0) _noticeSec = (float)v;
                 v = ExtractNumber(json, "pollMs", -1); if (v > 0) _pollMs = (float)v;
                 v = ExtractNumber(json, "pubLink", -1); if (v >= 0) _pubLink = v > 0.5;
+                v = ExtractNumber(json, "idleSong", -1); if (v >= 0) _idleSong = v > 0.5;
             }
             catch { }
             ApplyAccent();
@@ -1796,6 +1798,7 @@ namespace DynamicIslandApp
                 sb.Append("  \"noticeSec\": " + _noticeSec.ToString("0.0", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"pollMs\": " + _pollMs.ToString("0", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"pubLink\": " + (_pubLink ? "1" : "0") + "\r\n");
+            sb.Append("  \"idleSong\": " + (_idleSong ? "1" : "0") + "\r\n");
                 sb.Append("}\r\n");
                 File.WriteAllText(Path.Combine(Application.StartupPath, "config.json"), sb.ToString(), new UTF8Encoding(false));
             }
@@ -2077,53 +2080,14 @@ namespace DynamicIslandApp
             float x = _geo.X, y = _geo.Y, w = _geo.W, h = _geo.H;
             float cy = y + h / 2f;
 
-            bool mediaPub = _pubLink && _pub.Running;
-            // 发布中：左侧换成琥珀色呼吸点，别让人误以为还在放音乐
-            bool pubPulse = _pubLink && _pub.Running;
-            if (_mediaOn)
+            // 发布中优先：这一条只报「正在跑的那一个应用」，歌名/时间都让位
+            if (_pubLink && _pub.Running)
             {
-                if (pubPulse)
-                {
-                    float pl = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
-                    using (SolidBrush gl = new SolidBrush(Ca(Warn, (0.10f + 0.14f * pl) * a)))
-                        g.FillEllipse(gl, x + 19f - 4.6f, cy - 4.6f, 9.2f, 9.2f);
-                    using (SolidBrush dt = new SolidBrush(Ca(Warn, a)))
-                        g.FillEllipse(dt, x + 19f - 3.2f, cy - 3.2f, 6.4f, 6.4f);
-                }
-                else
-                {
-                    Color noteColor = _mPlaying ? Accent : Ink2;
-                    DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
-                }
-                // 发布中：胶囊这一条只报「正在跑的那一个应用」，一个一条；名字长了就流动
-                if (mediaPub)
-                    DrawScrollText(g, _pub.Current.Length > 0 ? _pub.Current : "正在检查改动…",
-                        _fPubNameS, Ink, new RectangleF(x + 38f, y, w - 38f - 54f, h), a, StringAlignment.Near);
-                else
-                {
-                    using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                    using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
-                        g.DrawString(_mTitle, _fNSub, b, new RectangleF(x + 38f, y, w - 38f - 50f, h), sf);
-                }
-                using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
-                using (SolidBrush b2 = new SolidBrush(Ca(mediaPub ? Warn : Ink3, a)))
-                    g.DrawString(mediaPub ? _pub.Badge : _clock, mediaPub ? _fDate : _fTiny, b2, new RectangleF(x + w - 54f, y, 42f, h), sf2);
-                return;
-            }
-
-            float pulse = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
-            bool pubOn = _pubLink && _pub.Running;
-            Color dotC = pubOn ? Warn : Accent;
-            float r = 3.2f;
-            float glowR = r + 3.0f + 2.2f * pulse;
-            using (SolidBrush glow = new SolidBrush(Ca(dotC, (0.10f + 0.12f * pulse) * a)))
-                g.FillEllipse(glow, x + 19f - glowR, cy - glowR, glowR * 2f, glowR * 2f);
-            using (SolidBrush dot = new SolidBrush(Ca(dotC, a)))
-                g.FillEllipse(dot, x + 19f - r, cy - r, r * 2f, r * 2f);
-
-            // 正在发布：这一条整条只报「正在跑的那一个应用名」，右侧是「已完成/总数」
-            if (pubOn)
-            {
+                float pl = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
+                using (SolidBrush gl = new SolidBrush(Ca(Warn, (0.10f + 0.14f * pl) * a)))
+                    g.FillEllipse(gl, x + 19f - 4.6f, cy - 4.6f, 9.2f, 9.2f);
+                using (SolidBrush dt = new SolidBrush(Ca(Warn, a)))
+                    g.FillEllipse(dt, x + 19f - 3.2f, cy - 3.2f, 6.4f, 6.4f);
                 DrawScrollText(g, _pub.Current.Length > 0 ? _pub.Current : "正在检查改动…",
                     _fPubNameS, Ink, new RectangleF(x + 30f, y, w - 30f - 54f, h), a, StringAlignment.Near);
                 using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
@@ -2131,6 +2095,28 @@ namespace DynamicIslandApp
                     g.DrawString(_pub.Badge, _fDate, b2, new RectangleF(x + w - 50f, y, 40f, h), sf2);
                 return;
             }
+
+            // 歌名只在设置里打开「收起时也显示歌名」时才上胶囊，默认胶囊照常显示时间/天气
+            if (_mediaOn && _idleSong)
+            {
+                Color noteColor = _mPlaying ? Accent : Ink2;
+                DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
+                using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
+                    g.DrawString(_mTitle, _fNSub, b, new RectangleF(x + 38f, y, w - 38f - 50f, h), sf);
+                using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
+                using (SolidBrush b2 = new SolidBrush(Ca(Ink3, a)))
+                    g.DrawString(_clock, _fTiny, b2, new RectangleF(x + w - 54f, y, 42f, h), sf2);
+                return;
+            }
+
+            float pulse = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
+            float r = 3.2f;
+            float glowR = r + 3.0f + 2.2f * pulse;
+            using (SolidBrush glow = new SolidBrush(Ca(Accent, (0.10f + 0.12f * pulse) * a)))
+                g.FillEllipse(glow, x + 19f - glowR, cy - glowR, glowR * 2f, glowR * 2f);
+            using (SolidBrush dot = new SolidBrush(Ca(Accent, a)))
+                g.FillEllipse(dot, x + 19f - r, cy - r, r * 2f, r * 2f);
 
             if (!_showWeather)
             {
