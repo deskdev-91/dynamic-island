@@ -106,6 +106,7 @@ namespace DynamicIslandApp
 
         GlassParams P { get { return _host._glassP; } }
         GlassParams MP { get { return _host._matP; } }
+        GlassParams TP { get { return _host._transP; } }
 
         public SettingsForm(IslandForm host)
         {
@@ -251,7 +252,33 @@ namespace DynamicIslandApp
                 delegate { return P.Dim; }, delegate(float v) { P.Dim = v; });
             _pages.Add(p);
 
-            // ---- 2 亚克力参数（独立于液态玻璃页，避免切换材质后串值） ----
+            // ---- 2 透明玻璃参数（独立于液态玻璃页，切材质不会串值） ----
+            p = NewPage("透明玻璃", "几乎不遮挡背后画面 · 只留一点模糊与边缘折射");
+            y = TOPY;
+            y = AddToggle(p, y, "启用透明玻璃材质", delegate { return TP.Enabled; }, delegate(bool v) { TP.Enabled = v; });
+            y = AddGroup(p, y + 2f, "透明玻璃外观（切换到透明玻璃材质时使用）");
+            y = AddSlider(p, y, "模糊程度（越左越清晰）", 1f, 12f, "0.0",
+                delegate { return TP.BlurDiv; }, delegate(float v) { TP.BlurDiv = v; });
+            y = AddSlider(p, y, "玻璃浓度（越左越透）", 0.02f, 0.60f, "0.00",
+                delegate { return TP.TintAlpha; }, delegate(float v) { TP.TintAlpha = v; });
+            y = AddSlider(p, y, "折射强度", 0f, 1.80f, "0.00",
+                delegate { return TP.RefractPower; }, delegate(float v) { TP.RefractPower = v; });
+            y = AddSlider(p, y, "折射带宽度", 6f, 46f, "0",
+                delegate { return TP.RefractBand; }, delegate(float v) { TP.RefractBand = v; });
+            y = AddSlider(p, y, "边缘高光", 0f, 2f, "0.00",
+                delegate { return TP.Highlight; }, delegate(float v) { TP.Highlight = v; });
+            y = AddSlider(p, y, "边缘色散", 0f, 1.5f, "0.00",
+                delegate { return TP.Chroma; }, delegate(float v) { TP.Chroma = v; });
+            y = AddSlider(p, y, "边缘清晰层（清晰度）", 0f, 2.0f, "0.00",
+                delegate { return TP.SharpMix; }, delegate(float v) { TP.SharpMix = v; });
+            y = AddSlider(p, y, "背景饱和度", 0.50f, 2.60f, "0.00",
+                delegate { return TP.Saturation; }, delegate(float v) { TP.Saturation = v; });
+            y = AddSlider(p, y, "整体压暗", 0f, 1f, "0.00",
+                delegate { return TP.Dim; }, delegate(float v) { TP.Dim = v; });
+            y = AddInfo(p, y, "透明玻璃不遮画面，白字靠边缘高光与轻微压暗保持可读。");
+            _pages.Add(p);
+
+            // ---- 3 亚克力参数（独立于液态玻璃页，避免切换材质后串值） ----
             p = NewPage("亚克力", "亚克力 / 亚克力厚材质的独立参数");
             y = TOPY;
             y = AddToggle(p, y, "启用亚克力材质", delegate { return MP.Enabled; }, delegate(bool v) { MP.Enabled = v; });
@@ -716,19 +743,28 @@ namespace DynamicIslandApp
                 {
                     float glassBefore = _host._glassP.BlurDiv;
                     float matBefore = _host._matP.BlurDiv;
-                    float segW = CW / 3f;
-                    ClickClient(CX0 + segW * 1.5f, mat.Y + 14f); // 亚克力
-                    ClickClient(CX0 + segW * 0.5f, mat.Y + 14f);  // 液态玻璃
+                    float transBefore = _host._transP.BlurDiv;
+                    float segW = CW / mat.Options.Length;
+                    int idxAcc = Array.IndexOf(IslandForm.MatNames, "亚克力");
+                    int idxTrans = Array.IndexOf(IslandForm.MatNames, "透明玻璃");
+                    int idxGlass = Array.IndexOf(IslandForm.MatNames, "液态玻璃");
+                    ClickClient(CX0 + segW * (idxAcc + 0.5f), mat.Y + 14f);    // 亚克力
+                    ClickClient(CX0 + segW * (idxTrans + 0.5f), mat.Y + 14f);  // 透明玻璃
+                    ClickClient(CX0 + segW * (idxGlass + 0.5f), mat.Y + 14f);  // 液态玻璃
                     if (Math.Abs(_host._glassP.BlurDiv - glassBefore) > 0.001f)
                         log.AppendLine("FAIL: 切换材质改动了液态玻璃参数");
                     if (Math.Abs(_host._matP.BlurDiv - matBefore) > 0.001f)
                         log.AppendLine("NOTE: 亚克力参数在切换时被重置");
+                    if (Math.Abs(_host._transP.BlurDiv - transBefore) > 0.001f)
+                        log.AppendLine("NOTE: 透明玻璃参数在切换时被重置");
                     log.AppendLine("material independence glassBlur=" + _host._glassP.BlurDiv.ToString("0.0")
+                        + " transBlur=" + _host._transP.BlurDiv.ToString("0.0")
                         + " matBlur=" + _host._matP.BlurDiv.ToString("0.0")
                         + " matIdx=" + _host._matIdx);
 
                     _host._glassP.BlurDiv = 3.3f;
                     _host._matP.BlurDiv = 11.1f;
+                    _host._transP.BlurDiv = 7.7f;
                     string cfgPath = System.IO.Path.Combine(Application.StartupPath, "config.json");
                     log.AppendLine("cfgPath=" + cfgPath + " exists=" + System.IO.File.Exists(cfgPath));
                     _host.SaveConfig();
@@ -736,19 +772,23 @@ namespace DynamicIslandApp
                     try { savedJson = System.IO.File.ReadAllText(cfgPath, Encoding.UTF8); }
                     catch (Exception rex) { log.AppendLine("READ_CFG_FAIL=" + rex.Message); }
                     log.AppendLine("savedGlass33=" + savedJson.Contains("\"glassBlur\": 3.3")
-                        + " savedMat111=" + savedJson.Contains("\"matBlur\": 11.1"));
+                        + " savedMat111=" + savedJson.Contains("\"matBlur\": 11.1")
+                        + " savedTrans77=" + savedJson.Contains("\"transBlur\": 7.7"));
                     IslandForm reloaded = new IslandForm();
                     try
                     {
                         reloaded.LoadConfig();
                         bool glassOk = Math.Abs(reloaded._glassP.BlurDiv - 3.3f) <= 0.01f;
                         bool matOk = Math.Abs(reloaded._matP.BlurDiv - 11.1f) <= 0.01f;
+                        bool transOk = Math.Abs(reloaded._transP.BlurDiv - 7.7f) <= 0.01f;
                         log.AppendLine("reloaded glass=" + reloaded._glassP.BlurDiv.ToString("0.00")
+                            + " trans=" + reloaded._transP.BlurDiv.ToString("0.00")
                             + " mat=" + reloaded._matP.BlurDiv.ToString("0.00"));
                         if (!glassOk) log.AppendLine("FAIL: 液态玻璃参数未持久化");
                         if (!matOk) log.AppendLine("FAIL: 亚克力参数未持久化");
-                        if (glassOk && matOk)
-                            log.AppendLine("persistence ok glass=3.3 mat=11.1");
+                        if (!transOk) log.AppendLine("FAIL: 透明玻璃参数未持久化");
+                        if (glassOk && matOk && transOk)
+                            log.AppendLine("persistence ok glass=3.3 trans=7.7 mat=11.1");
                     }
                     finally { reloaded.Dispose(); }
                 }

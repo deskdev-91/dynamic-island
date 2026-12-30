@@ -146,9 +146,28 @@ namespace DynamicIslandApp
             Chroma = 0f,
             SharpMix = 0f
         };
+        // 透明玻璃材质：几乎不遮挡背后画面，只留一点点模糊和边缘折射
+        internal readonly GlassParams _transP = new GlassParams
+        {
+            Enabled = true,
+            BlurDiv = 1.6f,
+            RefractPower = 0.55f,
+            RefractBand = 12f,
+            TintAlpha = 0.08f,
+            Saturation = 1.20f,
+            Dim = 0f,
+            Highlight = 0.14f,
+            Chroma = 0.25f,
+            SharpMix = 1.30f
+        };
         internal GlassParams CurP
         {
-            get { return _matIdx > 0 ? _matP : _glassP; }
+            get
+            {
+                if (_matIdx == 1) { _transP.Enabled = _glassP.Enabled; return _transP; }
+                if (_matIdx >= 2) { _matP.Enabled = _glassP.Enabled; return _matP; }
+                return _glassP;
+            }
         }
         LiquidGlass _glass = new LiquidGlass();
         SettingsForm _settings;
@@ -196,8 +215,8 @@ namespace DynamicIslandApp
 
         internal static readonly string[] FeelNames = { "水感清透", "果冻", "磨砂厚玻璃", "光学玻璃" };
         internal static readonly string[] ExpandNames = { "点击展开", "悬停展开", "一直展开" };
-        internal static readonly string[] MatNames = { "液态玻璃", "亚克力", "亚克力厚" };
-        internal int _matIdx = 0;   // 胶囊材质：0 液态玻璃 1 亚克力 2 亚克力厚
+        internal static readonly string[] MatNames = { "液态玻璃", "透明玻璃", "亚克力", "亚克力厚" };
+        internal int _matIdx = 0;   // 胶囊材质：0 液态玻璃 1 透明玻璃 2 亚克力 3 亚克力厚
 
         /// <summary>套用一档玻璃手感（预设只改玻璃参数，不动其它设置）</summary>
         internal void ApplyFeel(int idx)
@@ -1487,6 +1506,8 @@ namespace DynamicIslandApp
                 // 液态玻璃参数
                 double v;
                 v = ExtractNumber(json, "matIdx", -1); if (v >= 0) _matIdx = (int)v;
+                // 旧配置只有「液态玻璃 / 亚克力 / 亚克力厚」三档，现在第二档插了「透明玻璃」，旧索引要后移一位
+                if (json.IndexOf("\"transTint\"", StringComparison.OrdinalIgnoreCase) < 0 && _matIdx > 0) _matIdx += 1;
                 v = ExtractNumber(json, "feelIdx", -2); if (v >= -1) _feelIdx = (int)v;
                 v = ExtractNumber(json, "feelScale", -1); if (v > 0) _feelScale = (float)v;
                 ApplyFeel(_feelIdx);   // 先套手感预设，再用下面存的单项滑杆值覆盖
@@ -1512,6 +1533,18 @@ namespace DynamicIslandApp
                 v = ExtractNumber(json, "matChroma", -1); if (v >= 0) _matP.Chroma = (float)v;
                 v = ExtractNumber(json, "matDim", -1); if (v >= 0) _matP.Dim = (float)v;
                 v = ExtractNumber(json, "matSharp", -1); if (v >= 0) _matP.SharpMix = (float)v;
+
+                // 透明玻璃材质独立参数（旧配置没有这些键时沿用默认的「几乎全透」外观）
+                v = ExtractNumber(json, "transEnabled", -1); if (v >= 0) _transP.Enabled = v > 0.5; else _transP.Enabled = _glassP.Enabled;
+                v = ExtractNumber(json, "transBlur", -1); if (v >= 0) _transP.BlurDiv = (float)v;
+                v = ExtractNumber(json, "transRefract", -1); if (v >= 0) _transP.RefractPower = (float)v;
+                v = ExtractNumber(json, "transBand", -1); if (v >= 0) _transP.RefractBand = (float)v;
+                v = ExtractNumber(json, "transTint", -1); if (v >= 0) _transP.TintAlpha = (float)v;
+                v = ExtractNumber(json, "transSat", -1); if (v >= 0) _transP.Saturation = (float)v;
+                v = ExtractNumber(json, "transHi", -1); if (v >= 0) _transP.Highlight = (float)v;
+                v = ExtractNumber(json, "transChroma", -1); if (v >= 0) _transP.Chroma = (float)v;
+                v = ExtractNumber(json, "transDim", -1); if (v >= 0) _transP.Dim = (float)v;
+                v = ExtractNumber(json, "transSharp", -1); if (v >= 0) _transP.SharpMix = (float)v;
 
                 // 旧配置没有亚克力参数时，给一套稳定的亚克力默认值；之后完全以 mat* 持久化值为准。
                 if (json.IndexOf("\"matBlur\"", StringComparison.OrdinalIgnoreCase) < 0)
@@ -1587,6 +1620,16 @@ namespace DynamicIslandApp
                 sb.Append("  \"matChroma\": " + _matP.Chroma.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"matDim\": " + _matP.Dim.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"matSharp\": " + _matP.SharpMix.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transEnabled\": " + (_transP.Enabled ? "1" : "0") + ",\r\n");
+        sb.Append("  \"transBlur\": " + _transP.BlurDiv.ToString("0.0", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transRefract\": " + _transP.RefractPower.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transBand\": " + _transP.RefractBand.ToString("0.0", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transTint\": " + _transP.TintAlpha.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transSat\": " + _transP.Saturation.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transHi\": " + _transP.Highlight.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transChroma\": " + _transP.Chroma.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transDim\": " + _transP.Dim.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transSharp\": " + _transP.SharpMix.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"showMusic\": " + (_showMusic ? "1" : "0") + ",\r\n");
                 sb.Append("  \"showWeather\": " + (_showWeather ? "1" : "0") + ",\r\n");
                 sb.Append("  \"idleScale\": " + _idleScale.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
