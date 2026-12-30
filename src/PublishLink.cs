@@ -22,12 +22,23 @@ namespace DynamicIslandApp
         public int Fail;
         public string FailNames = "";
         public string Last = "";
+        public long Ts;   // 对方写入的时间戳（毫秒）
         public DateTime At = DateTime.MinValue;
         public DateTime FinishedAt = DateTime.MinValue;
 
         string _raw;
 
-        public bool Running { get { return State == "run"; } }
+        /// <summary>正在跑，但对方 90 秒没更新就当作卡死/已退出，别让胶囊永久挂在发布态</summary>
+        public bool Running
+        {
+            get
+            {
+                if (State != "run") return false;
+                if (Ts <= 0) return true;
+                long nowMs = (long)(DateTime.UtcNow - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
+                return (nowMs - Ts) < 90000;
+            }
+        }
         /// <summary>「发布完成」只亮 8 秒，之后回到普通「最近动态」</summary>
         public bool Recent
         {
@@ -72,6 +83,7 @@ namespace DynamicIslandApp
                 Fail = (int)Num(raw, "fail");
                 FailNames = Str(raw, "failNames");
                 Last = Str(raw, "last");
+                Ts = (long)Num(raw, "ts");
                 At = DateTime.Now;
                 if (State == "done") FinishedAt = At;
             }

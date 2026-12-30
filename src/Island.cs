@@ -193,6 +193,7 @@ namespace DynamicIslandApp
         internal bool _idleSong = true;   // 收起时显示歌名（最多 15 秒，到点自己退回时间）
         internal DateTime _songHold = DateTime.MinValue;   // 歌名在胶囊上最多占到这一刻，到点自动退回时间
         bool _songOn;   // 当前胶囊是否正在显示歌名（用于宽度切换）
+        bool _pubOn;    // 胶囊当前是否显示发布进度（用于宽度切换）
         DateTime _pubPollAt = DateTime.MinValue;
         // 长名字放不下时的横向流动
         float _marqueePos, _marqueeW;
@@ -436,9 +437,10 @@ namespace DynamicIslandApp
 
         Geo IdleGeo()
         {
-            float w = ((_mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold) ? Math.Max(IDLEM_W, 200f) : (_showWeather ? IDLE_W : 118f)) * _idleScale;
-            // 发布中：胶囊整条让给「正在跑的那个应用名」，比平时宽一些
-            if (_pubLink && _pub.Running) w = Math.Max(w, 248f * _idleScale);
+            bool songOn = _mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold;
+            float w = (songOn ? Math.Max(IDLEM_W, 200f) : (_showWeather ? IDLE_W : 118f)) * _idleScale;
+            // 顺序：歌名（限时 15 秒）> 发布进度 > 时间天气。发布不再抢最高优先，只是补位
+            if (!songOn && _pubLink && _pub.Running) w = Math.Max(w, 248f * _idleScale);
             return new Geo(PAD + (EXP_W - w) / 2f, PAD, w, IDLE_H, IDLE_R);
         }
 
@@ -640,6 +642,8 @@ namespace DynamicIslandApp
                     _breathPhase += 0.10f; need = true;
                     bool songNow = _mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold;
                     if (songNow != _songOn) { _songOn = songNow; RetargetIdle(); }   // 歌名上场/到点下场都要换成对应宽度
+                    bool pubNow = _pubLink && _pub.Running && !songNow;
+                    if (pubNow != _pubOn) { _pubOn = pubNow; RetargetIdle(); }
                 }
                 else if (_mode == Mode.Expanded && _mediaOn && _mPlaying) need = true;
                 else if (_mode == Mode.Idle && _pubLink && _pub.Running) need = true;
@@ -2095,7 +2099,21 @@ namespace DynamicIslandApp
             float x = _geo.X, y = _geo.Y, w = _geo.W, h = _geo.H;
             float cy = y + h / 2f;
 
-            // 发布中优先：这一条只报「正在跑的那一个应用」，歌名/时间都让位
+            // 第 1 顺位：正在放歌且还在 15 秒窗口内 —— 歌名先上场（发布不抢位）
+            if (_mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold)
+            {
+                Color noteColor = _mPlaying ? Accent : Ink2;
+                DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
+                using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
+                    g.DrawString(_mTitle, _fNSub, b, new RectangleF(x + 38f, y, w - 38f - 50f, h), sf);
+                using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
+                using (SolidBrush b2 = new SolidBrush(Ca(Ink3, a)))
+                    g.DrawString(_clock, _fTiny, b2, new RectangleF(x + w - 54f, y, 42f, h), sf2);
+                return;
+            }
+
+            // 第 2 顺位：发布中（歌名没上场时才补位），只报「正在跑的那一个应用」
             if (_pubLink && _pub.Running)
             {
                 float pl = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
@@ -2111,19 +2129,6 @@ namespace DynamicIslandApp
                 return;
             }
 
-            // 歌名只在设置里打开「收起时也显示歌名」时才上胶囊，默认胶囊照常显示时间/天气
-            if (_mediaOn && _idleSong && _mPlaying && DateTime.Now < _songHold)
-            {
-                Color noteColor = _mPlaying ? Accent : Ink2;
-                DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
-                using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
-                    g.DrawString(_mTitle, _fNSub, b, new RectangleF(x + 38f, y, w - 38f - 50f, h), sf);
-                using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
-                using (SolidBrush b2 = new SolidBrush(Ca(Ink3, a)))
-                    g.DrawString(_clock, _fTiny, b2, new RectangleF(x + w - 54f, y, 42f, h), sf2);
-                return;
-            }
 
             float pulse = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
             float r = 3.2f;
