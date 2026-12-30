@@ -353,6 +353,10 @@ namespace DynamicIslandApp
             y = AddButton(p, y + 6f, "打开配置文件目录", delegate { OpenConfigFolder(); });
             y = AddButton(p, y, "发送一条测试通知", delegate { _host.TestNotice(); });
             y = AddButton(p, y, "打开使用说明", delegate { OpenReadme(); });
+            y = AddGroup(p, y + 8f, "联动 · 自动发布器");
+            y = AddToggle(p, y, "显示发布进度（独立开关）", delegate { return _host._pubLink; }, delegate(bool v) { _host._pubLink = v; });
+            y = AddButton(p, y, "打开自动发布器", delegate { try { System.Diagnostics.Process.Start(@"D:\自动发布器\AutoPublisher.exe"); } catch { } });
+            y = AddInfo(p, y, "开着时：它一发布，收起态右侧显示「3/9」，展开态底部换成进度条，发完弹一条提示。");
             y = AddGroup(p, y + 8f, "推送接口");
             y = AddInfo(p, y, "http://127.0.0.1:52718/notify?title=标题&sub=内容");
             y = AddInfo(p, y, "本机调用请加 -NoProxy（系统代理会拦 127.0.0.1）。");

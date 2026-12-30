@@ -14,6 +14,7 @@ $codePath = Join-Path $src 'src\Island.cs'
 $glassPath = Join-Path $src 'src\Glass.cs'
 $settingsPath = Join-Path $src 'src\SettingsForm.cs'
 $pickerPath = Join-Path $src 'src\SelfColorPickerForm.cs'
+$pubPath = Join-Path $src 'src\PublishLink.cs'
 $pollPath = Join-Path $src 'src\media-poll.ps1'
 $ctlPath = Join-Path $src 'src\media-ctl.ps1'
 
@@ -48,6 +49,7 @@ $compilerArgs = @(
     '/r:System.Windows.Forms.dll',
     '/r:System.Net.Http.dll',
     $codePath,
+    $pubPath,
     $glassPath,
     $settingsPath,
     $pickerPath
@@ -61,3 +63,4 @@ Copy-Item -LiteralPath $buildExePath -Destination $exePath -Force
 Copy-Item $iconPath (Join-Path $appDir 'app.ico') -Force
 Get-ChildItem $appDir -File | Select-Object Name, Length | Format-Table -AutoSize
 Write-Host "构建完成: $exePath"
+

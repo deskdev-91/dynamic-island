@@ -187,6 +187,10 @@ namespace DynamicIslandApp
         internal bool _showArtist = true, _showTime = true;
         internal bool _showDates = true, _showHistory = true;
         internal bool _settingsPin = false;   // 设置面板是否钉住（总在最前）
+        /* 联动 · 自动发布器（独立开关，默认开）：只读它写的 live.json */
+        internal readonly PublishLink _pub = new PublishLink();
+        internal bool _pubLink = true;
+        DateTime _pubPollAt = DateTime.MinValue;
         internal float _lowBat = 20f, _statAlpha = 1f;
         internal int _expandMode = 0;        // 0=点击展开 1=悬停展开 2=一直展开
         internal int _feelIdx = 1;            // 玻璃手感预设
@@ -372,6 +376,7 @@ namespace DynamicIslandApp
                 CreateHandle();
                 log.AppendLine("handle ok " + Handle);
                 LoadConfig();
+                if (_pubLink) _pub.Poll();   // 联动自检：离屏也读一次 live.json
                 if (FeelOverride >= 0) { ApplyFeel(FeelOverride); ApplyNow(); }
                 if (MatOverride >= 0) { SetMat(MatOverride); ApplyNow(); }
                 TickData();
@@ -613,6 +618,16 @@ namespace DynamicIslandApp
                 _lastBreath = now;
                 if (_mode == Mode.Idle) { _breathPhase += 0.10f; need = true; }
                 else if (_mode == Mode.Expanded && _mediaOn && _mPlaying) need = true;
+            }
+
+            /* 联动 · 自动发布器：0.7 秒读一次它的实时进度 */
+            if (_pubLink && (now - _pubPollAt).TotalMilliseconds > 700)
+            {
+                _pubPollAt = now;
+                string was = _pub.State;
+                if (_pub.Poll()) need = true;
+                if (was == "run" && _pub.State == "done" && _pub.Text.Length > 0)
+                    PushNotice("publish", "自动发布器：发布完成", _pub.Text);
             }
 
             if (_dirty) { _dirty = false; need = true; }
@@ -1264,6 +1279,7 @@ namespace DynamicIslandApp
             if (e.Button == MouseButtons.Left)
             {
                 if (HitGear(e.X, e.Y)) { OpenSettings(); return; }
+                if (HitPublishBlock(e.X, e.Y)) { OpenAutoPublisher(); return; }
                 int cmd = HitMusicButton(e.X, e.Y);
                 if (cmd == 1) { MediaCommand("prev"); return; }
                 if (cmd == 2) { MediaCommand("toggle"); return; }
@@ -1624,6 +1640,7 @@ namespace DynamicIslandApp
                 v = ExtractNumber(json, "powerNotify", -1); if (v >= 0) _powerNotify = v > 0.5;
                 v = ExtractNumber(json, "noticeSec", -1); if (v > 0) _noticeSec = (float)v;
                 v = ExtractNumber(json, "pollMs", -1); if (v > 0) _pollMs = (float)v;
+                v = ExtractNumber(json, "pubLink", -1); if (v >= 0) _pubLink = v > 0.5;
             }
             catch { }
             ApplyAccent();
@@ -1697,7 +1714,8 @@ namespace DynamicIslandApp
                 sb.Append("  \"clipNotify\": " + (_clipNotify ? "1" : "0") + ",\r\n");
                 sb.Append("  \"powerNotify\": " + (_powerNotify ? "1" : "0") + ",\r\n");
                 sb.Append("  \"noticeSec\": " + _noticeSec.ToString("0.0", CultureInfo.InvariantCulture) + ",\r\n");
-                sb.Append("  \"pollMs\": " + _pollMs.ToString("0", CultureInfo.InvariantCulture) + "\r\n");
+                sb.Append("  \"pollMs\": " + _pollMs.ToString("0", CultureInfo.InvariantCulture) + ",\r\n");
+                sb.Append("  \"pubLink\": " + (_pubLink ? "1" : "0") + "\r\n");
                 sb.Append("}\r\n");
                 File.WriteAllText(Path.Combine(Application.StartupPath, "config.json"), sb.ToString(), new UTF8Encoding(false));
             }
@@ -1986,19 +2004,35 @@ namespace DynamicIslandApp
                 using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
                 using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
                     g.DrawString(_mTitle, _fNSub, b, new RectangleF(x + 38f, y, w - 38f - 50f, h), sf);
+                // 正在发布时，右侧那格时间让位给「4/9」
+                bool mediaPub = _pubLink && _pub.Running;
                 using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
-                using (SolidBrush b2 = new SolidBrush(Ca(Ink3, a)))
-                    g.DrawString(_clock, _fTiny, b2, new RectangleF(x + w - 50f, y, 36f, h), sf2);
+                using (SolidBrush b2 = new SolidBrush(Ca(mediaPub ? Warn : Ink3, a)))
+                    g.DrawString(mediaPub ? _pub.Badge : _clock, mediaPub ? _fTiny : _fTiny, b2, new RectangleF(x + w - 50f, y, 36f, h), sf2);
                 return;
             }
 
             float pulse = 0.5f + 0.5f * (float)Math.Sin(_breathPhase);
+            bool pubOn = _pubLink && _pub.Running;
+            Color dotC = pubOn ? Warn : Accent;
             float r = 3.2f;
             float glowR = r + 3.0f + 2.2f * pulse;
-            using (SolidBrush glow = new SolidBrush(Ca(Accent, (0.10f + 0.12f * pulse) * a)))
+            using (SolidBrush glow = new SolidBrush(Ca(dotC, (0.10f + 0.12f * pulse) * a)))
                 g.FillEllipse(glow, x + 19f - glowR, cy - glowR, glowR * 2f, glowR * 2f);
-            using (SolidBrush dot = new SolidBrush(Ca(Accent, a)))
+            using (SolidBrush dot = new SolidBrush(Ca(dotC, a)))
                 g.FillEllipse(dot, x + 19f - r, cy - r, r * 2f, r * 2f);
+
+            // 正在发布：时间照常显示，右侧换成「已完成/总数」，一眼能看出在跑
+            if (pubOn)
+            {
+                using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
+                using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
+                    g.DrawString(_clock, _fDate, b, new RectangleF(x + 30f, y, w - 30f - 52f, h), sf);
+                using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
+                using (SolidBrush b2 = new SolidBrush(Ca(Warn, a)))
+                    g.DrawString(_pub.Badge, _fTiny, b2, new RectangleF(x + w - 48f, y, 34f, h), sf2);
+                return;
+            }
 
             if (!_showWeather)
             {
@@ -2147,6 +2181,12 @@ namespace DynamicIslandApp
             }
 
             float ny = y + 278f;
+            // 联动 · 自动发布器：正在发布 / 刚发完的 8 秒内，占住底部这一格
+            if (_pubLink && _pub.Live)
+            {
+                DrawPublishBlock(g, x + p, ny, w - p * 2f, a);
+                return;
+            }
             using (SolidBrush b = new SolidBrush(Ca(Ink3, a * 0.9f)))
                 g.DrawString("最近动态", _fTiny, b, new RectangleF(x + p, ny, 100f, 13f));
 
@@ -2170,6 +2210,56 @@ namespace DynamicIslandApp
                 using (SolidBrush b = new SolidBrush(Ca(Ink3, a * 0.85f)))
                     g.DrawString("暂无新通知 · 复制文字或插拔电源会记在这里", _fTiny, b, new RectangleF(x + p, ny + 15f, w - p * 2f, 15f), sf);
             }
+        }
+
+        // ---------------- 联动：自动发布器进度 ----------------
+        void DrawPublishBlock(Graphics g, float px, float py, float pw, float a)        {
+            bool run = _pub.Running;
+            Color bar = run ? Warn : Good;
+            string head = run
+                ? ("自动发布器 · 发布中 " + _pub.Badge)
+                : ("自动发布器 · " + (_pub.Version.Length > 0 ? "已发布 " + _pub.Version : "本轮完成"));
+            using (StringFormat sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (SolidBrush b = new SolidBrush(Ca(bar, a)))
+                g.DrawString(head, _fTiny, b, new RectangleF(px, py, pw - 52f, 13f), sf);
+
+            using (StringFormat sf2 = new StringFormat { Alignment = StringAlignment.Far })
+            using (SolidBrush b2 = new SolidBrush(Ca(Ink3, a * 0.85f)))
+                g.DrawString(run ? "点我查看" : "打开", _fTiny, b2, new RectangleF(px + pw - 52f, py, 52f, 13f), sf2);
+
+            string sub = run
+                ? (_pub.Current.Length > 0 ? _pub.Current : "正在检查改动…")
+                : (_pub.TotalShown > 0 ? ("全部 " + _pub.TotalShown + " 个项目已跑完") : (_pub.Text.Length > 0 ? _pub.Text : "自动发布器 · 待命"));
+            using (StringFormat sf3 = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+            using (SolidBrush b3 = new SolidBrush(Ca(run ? Ink2 : Ink3, a)))
+                g.DrawString(sub, _fNSub, b3, new RectangleF(px, py + 15f, pw, 17f), sf3);
+
+            RectangleF track = new RectangleF(px, py + 36f, pw, 3f);
+            using (GraphicsPath tp = RRect(track, 1.5f))
+            using (SolidBrush tb = new SolidBrush(Ca(Color.White, 0.10f * a)))
+                g.FillPath(tb, tp);
+            float ratio = run ? (float)_pub.DoneShown / (float)_pub.TotalShown : 1f;
+            if (ratio < 0f) ratio = 0f;
+            if (ratio > 1f) ratio = 1f;
+            float fw = Math.Max(3f, track.Width * ratio);
+            RectangleF fill = new RectangleF(track.X, track.Y, fw, track.Height);
+            using (GraphicsPath fp = RRect(fill, 1.5f))
+            using (LinearGradientBrush fb = new LinearGradientBrush(fill, Ca(bar, 0.95f * a), Ca(Color.FromArgb(255, 255, 190, 90), 0.95f * a), 0f))
+                g.FillPath(fb, fp);
+        }
+
+        bool HitPublishBlock(int clientX, int clientY)
+        {
+            if (_mode != Mode.Expanded || !_pubLink || !_pub.Live) return false;
+            float px = clientX / _scale - _geo.X;
+            float py = clientY / _scale - _geo.Y;
+            return px >= 14f && px <= _geo.W - 14f && py >= 272f && py <= 322f;
+        }
+
+        void OpenAutoPublisher()
+        {
+            try { System.Diagnostics.Process.Start(@"D:\自动发布器\AutoPublisher.exe"); }
+            catch { }
         }
 
         // ---------------- 音乐卡 ----------------
