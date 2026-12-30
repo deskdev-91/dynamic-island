@@ -275,7 +275,8 @@ namespace DynamicIslandApp
                 delegate { return TP.Saturation; }, delegate(float v) { TP.Saturation = v; });
             y = AddSlider(p, y, "整体压暗", 0f, 1f, "0.00",
                 delegate { return TP.Dim; }, delegate(float v) { TP.Dim = v; });
-            y = AddInfo(p, y, "透明玻璃不遮画面，白字靠边缘高光与轻微压暗保持可读。");
+            y = AddSlider(p, y, "整窗不透明度（越左越透）", 0.30f, 1f, "0.00",
+                delegate { return TP.LayerAlpha; }, delegate(float v) { TP.LayerAlpha = v; });
             _pages.Add(p);
 
             // ---- 3 亚克力参数（独立于液态玻璃页，避免切换材质后串值） ----

@@ -144,7 +144,8 @@ namespace DynamicIslandApp
             Dim = 0f,
             Highlight = 0.10f,
             Chroma = 0f,
-            SharpMix = 0f
+            SharpMix = 0f,
+            LayerAlpha = 0.95f
         };
         // 透明玻璃材质：几乎不遮挡背后画面，只留一点点模糊和边缘折射
         internal readonly GlassParams _transP = new GlassParams
@@ -158,7 +159,8 @@ namespace DynamicIslandApp
             Dim = 0f,
             Highlight = 0.14f,
             Chroma = 0.25f,
-            SharpMix = 1.30f
+            SharpMix = 1.30f,
+            LayerAlpha = 0.62f
         };
         internal GlassParams CurP
         {
@@ -339,6 +341,7 @@ namespace DynamicIslandApp
         // 离屏渲染：不显示窗口，直接出图（用于自检，不打扰用户桌面）
         internal static int FeelOverride = -1;
         internal static int MatOverride = -1;
+        internal static string GlassDbgOverride = null;
 
         public void RunOffscreen(string path, bool demo, bool expanded, bool notify)
         {
@@ -438,6 +441,9 @@ namespace DynamicIslandApp
             base.OnShown(e);
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
             LoadConfig();
+            if (FeelOverride >= 0) ApplyFeel(FeelOverride);
+            if (MatOverride >= 0) SetMat(MatOverride);
+            if (!string.IsNullOrEmpty(GlassDbgOverride)) _glass.DebugCapturePath = GlassDbgOverride;
             SetupTray();
             StartPushServer();
             SystemEvents.PowerModeChanged += OnPowerModeChanged;
@@ -1521,6 +1527,7 @@ namespace DynamicIslandApp
                 v = ExtractNumber(json, "glassChroma", -1); if (v >= 0) _glassP.Chroma = (float)v;
                 v = ExtractNumber(json, "glassDim", -1); if (v >= 0) _glassP.Dim = (float)v;
                 v = ExtractNumber(json, "glassSharp", -1); if (v >= 0) _glassP.SharpMix = (float)v;
+                v = ExtractNumber(json, "glassAlpha", -1); if (v > 0) _glassP.LayerAlpha = (float)v;
 
                 // 亚克力材质独立参数（旧配置缺少这些键时，沿用当前玻璃启用状态和亚克力默认外观）
                 v = ExtractNumber(json, "matEnabled", -1); if (v >= 0) _matP.Enabled = v > 0.5; else _matP.Enabled = _glassP.Enabled;
@@ -1545,6 +1552,8 @@ namespace DynamicIslandApp
                 v = ExtractNumber(json, "transChroma", -1); if (v >= 0) _transP.Chroma = (float)v;
                 v = ExtractNumber(json, "transDim", -1); if (v >= 0) _transP.Dim = (float)v;
                 v = ExtractNumber(json, "transSharp", -1); if (v >= 0) _transP.SharpMix = (float)v;
+                v = ExtractNumber(json, "transAlpha", -1); if (v > 0) _transP.LayerAlpha = (float)v;
+                v = ExtractNumber(json, "matAlpha", -1); if (v > 0) _matP.LayerAlpha = (float)v;
 
                 // 旧配置没有亚克力参数时，给一套稳定的亚克力默认值；之后完全以 mat* 持久化值为准。
                 if (json.IndexOf("\"matBlur\"", StringComparison.OrdinalIgnoreCase) < 0)
@@ -1630,6 +1639,9 @@ namespace DynamicIslandApp
         sb.Append("  \"transChroma\": " + _transP.Chroma.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
         sb.Append("  \"transDim\": " + _transP.Dim.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
         sb.Append("  \"transSharp\": " + _transP.SharpMix.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"transAlpha\": " + _transP.LayerAlpha.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"matAlpha\": " + _matP.LayerAlpha.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
+        sb.Append("  \"glassAlpha\": " + _glassP.LayerAlpha.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
                 sb.Append("  \"showMusic\": " + (_showMusic ? "1" : "0") + ",\r\n");
                 sb.Append("  \"showWeather\": " + (_showWeather ? "1" : "0") + ",\r\n");
                 sb.Append("  \"idleScale\": " + _idleScale.ToString("0.00", CultureInfo.InvariantCulture) + ",\r\n");
@@ -1784,9 +1796,12 @@ namespace DynamicIslandApp
                 g.ScaleTransform(_scale, _scale);
                 DrawAll(g, cw, ch);
             }
-            if (CurP.Enabled && !withBackdrop)
+            GlassParams lp = CurP;
+            if (lp.Enabled && !withBackdrop)
             {
-                LiquidGlass.ApplyGlobalAlpha(bmp, 232);
+                // 整窗送屏不透明度跟材质走：透明玻璃压得低，背后画面才真正透出来
+                float la = Math.Max(0.30f, Math.Min(1f, lp.LayerAlpha));
+                LiquidGlass.ApplyGlobalAlpha(bmp, (int)Math.Round(la * 255f));
                 LiquidGlass.Premultiply(bmp);   // ULW 要预乘，否则边缘发白
                 _glass.SetOwn(bmp, _winX + "|" + _winY + "|" + cw + "|" + ch);
             }
@@ -2559,6 +2574,7 @@ namespace DynamicIslandApp
                 if (a.StartsWith("-hovertest:", StringComparison.OrdinalIgnoreCase)) hoverTest = a.Substring(11);
                 if (a.StartsWith("-feel:", StringComparison.OrdinalIgnoreCase)) int.TryParse(a.Substring(6), out IslandForm.FeelOverride);
                 if (a.StartsWith("-mat:", StringComparison.OrdinalIgnoreCase)) int.TryParse(a.Substring(5), out IslandForm.MatOverride);
+                if (a.StartsWith("-glassdbg:", StringComparison.OrdinalIgnoreCase)) IslandForm.GlassDbgOverride = a.Substring(10);
                 if (a.StartsWith("-glass:", StringComparison.OrdinalIgnoreCase))
                 {
                     try { LiquidGlass.CapOverride = (Bitmap)Image.FromFile(a.Substring(7)); }

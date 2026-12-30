@@ -20,6 +20,7 @@ namespace DynamicIslandApp
         public float Highlight = 0.10f;    // 边缘高光强度（默认几乎无白边）
         public float Chroma = 0.40f;       // 色散强度（边缘 RGB 分离）
         public float SharpMix = 1.60f;     // 边缘清晰层（折射进来的画面有多清晰）
+        public float LayerAlpha = 0.91f;   // 整窗送屏不透明度：越小越透，背后画面越明显
         public Color Tint = Color.FromArgb(255, 8, 10, 15);
 
         public GlassParams Clone()
@@ -35,6 +36,7 @@ namespace DynamicIslandApp
             p.Highlight = Highlight;
             p.Chroma = Chroma;
             p.SharpMix = SharpMix;
+            p.LayerAlpha = LayerAlpha;
             p.Tint = Tint;
             return p;
         }
@@ -253,6 +255,14 @@ namespace DynamicIslandApp
                 if (DebugCapturePath != null)
                 {
                     try { bmp.Save(DebugCapturePath, ImageFormat.Png); } catch { }
+                    try
+                    {
+                        System.IO.File.WriteAllText(DebugCapturePath + ".txt",
+                            "ownKey=" + _ownKey + "\r\ncapKey=" + capKey +
+                            "\r\nownWH=" + _ownW + "x" + _ownH + "\r\nwh=" + w + "x" + h +
+                            "\r\nunblended=" + (_ownBuf != null && _ownKey == capKey && _ownW == w && _ownH == h));
+                    }
+                    catch { }
                 }
             }
             catch
