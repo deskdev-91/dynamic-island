@@ -191,6 +191,10 @@ namespace DynamicIslandApp
         internal readonly PublishLink _pub = new PublishLink();
         internal bool _pubLink = true;
         DateTime _pubPollAt = DateTime.MinValue;
+        // 长名字放不下时的横向流动
+        float _marqueePos, _marqueeW;
+        string _marqueeKey = "";
+        bool _marqueeOn;
         internal float _lowBat = 20f, _statAlpha = 1f;
         internal int _expandMode = 0;        // 0=点击展开 1=悬停展开 2=一直展开
         internal int _feelIdx = 1;            // 玻璃手感预设
@@ -322,6 +326,7 @@ namespace DynamicIslandApp
         static readonly HttpClient Http = new HttpClient();
 
         Font _fBig, _fIdle, _fDate, _fWeek, _fTemp, _fLabel, _fValue, _fNTitle, _fNSub, _fTiny, _fCity, _fSong, _fArtist;
+        Font _fPubName, _fPubNameS, _fPubHead;
 
         static readonly Color Ink = Color.FromArgb(255, 246, 248, 251);
         static readonly Color Ink2 = Color.FromArgb(255, 178, 185, 196);
@@ -424,6 +429,8 @@ namespace DynamicIslandApp
         Geo IdleGeo()
         {
             float w = (_mediaOn ? IDLEM_W : (_showWeather ? IDLE_W : 118f)) * _idleScale;
+            // 发布中：胶囊整条让给「正在跑的那个应用名」，比平时宽一些
+            if (_pubLink && _pub.Running) w = Math.Max(w, 248f * _idleScale);
             return new Geo(PAD + (EXP_W - w) / 2f, PAD, w, IDLE_H, IDLE_R);
         }
 
@@ -565,6 +572,10 @@ namespace DynamicIslandApp
             _fCity = MakeFont("Microsoft YaHei UI", 8.5f * b);
             _fSong = MakeFont("Microsoft YaHei UI", 9.5f * b);
             _fArtist = MakeFont("Microsoft YaHei UI", 8f * b);
+            // 联动 · 自动发布器：名字要看清，所以单独给两档大字
+            _fPubName = MakeFont("Microsoft YaHei UI", 13.6f * b);
+            _fPubNameS = MakeFont("Microsoft YaHei UI", 11.2f * b);
+            _fPubHead = MakeFont("Microsoft YaHei UI", 9.8f * b);
         }
 
         static Font MakeFont(string family, float px)
@@ -575,7 +586,7 @@ namespace DynamicIslandApp
 
         void DisposeFonts()
         {
-            Font[] all = { _fBig, _fIdle, _fDate, _fWeek, _fTemp, _fLabel, _fValue, _fNTitle, _fNSub, _fTiny, _fCity, _fSong, _fArtist };
+            Font[] all = { _fBig, _fIdle, _fDate, _fWeek, _fTemp, _fLabel, _fValue, _fNTitle, _fNSub, _fTiny, _fCity, _fSong, _fArtist, _fPubName, _fPubNameS, _fPubHead };
             foreach (Font f in all) if (f != null) f.Dispose();
         }
 
@@ -625,9 +636,32 @@ namespace DynamicIslandApp
             {
                 _pubPollAt = now;
                 string was = _pub.State;
-                if (_pub.Poll()) need = true;
+                bool wasRun = _pub.Running;
+                if (_pub.Poll())
+                {
+                    need = true;
+                    RetargetIdle();
+                    RetargetExpanded();
+                }
                 if (was == "run" && _pub.State == "done" && _pub.Text.Length > 0)
-                    PushNotice("publish", "自动发布器：发布完成", _pub.Text);
+                {
+                    if (_pub.Fail > 0)
+                        PushNotice("publish", "自动发布器：有 " + _pub.Fail + " 个没改完", _pub.FailNames.Length > 0 ? _pub.FailNames : _pub.Text);
+                    else
+                        PushNotice("publish", "自动发布器：发布完成", _pub.Text);
+                }
+                else if (!wasRun && _pub.Running)
+                {
+                    RetargetIdle();
+                }
+            }
+
+            // 长名字放不下 → 横向流动
+            if (_marqueeOn)
+            {
+                _marqueePos += 1.5f;
+                if (_marqueePos > _marqueeW + 28f) _marqueePos = 0f;
+                need = true;
             }
 
             if (_dirty) { _dirty = false; need = true; }
@@ -741,13 +775,32 @@ namespace DynamicIslandApp
             Geo target;
             if (m == Mode.Idle) target = IdleGeo();
             else if (m == Mode.Notify) target = new Geo(PAD + (EXP_W - NOTI_W) / 2f, PAD, NOTI_W, NOTI_H, NOTI_R);
-            else target = new Geo(PAD, PAD, EXP_W, EXP_H, EXP_R);
+            else target = new Geo(PAD, PAD, EXP_W, EXP_H + PubExtra(), EXP_R);
 
             _geoFrom = _geo;
             _geoTo = target;
             _animStart = DateTime.Now;
             _animating = true;
             _hoverCmd = 0;
+            _dirty = true;
+        }
+
+        /// <summary>展开态底部联动块的高度：画布 BASE_H 只有 364，块本身固定占底部这一格，不再把卡片撑高</summary>
+        float PubExtra()
+        {
+            return 0f;
+        }
+
+        /// <summary>发布状态变了：展开态下面那格高度跟着变（只动高度，不重开窗口）</summary>
+        internal void RetargetExpanded()
+        {
+            if (_mode != Mode.Expanded) return;
+            Geo target = new Geo(PAD, PAD, EXP_W, EXP_H + PubExtra(), EXP_R);
+            if (Math.Abs(target.H - _geoTo.H) < 0.5f) return;
+            _geoFrom = _geo;
+            _geoTo = target;
+            _animStart = DateTime.Now;
+            _animating = true;
             _dirty = true;
         }
 
@@ -1997,18 +2050,24 @@ namespace DynamicIslandApp
             float x = _geo.X, y = _geo.Y, w = _geo.W, h = _geo.H;
             float cy = y + h / 2f;
 
+            bool mediaPub = _pubLink && _pub.Running;
             if (_mediaOn)
             {
                 Color noteColor = _mPlaying ? Accent : Ink2;
                 DrawGlyph(g, "note", new RectangleF(x + 16f, cy - 8f, 16f, 16f), Ca(noteColor, a));
-                using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
-                    g.DrawString(_mTitle, _fNSub, b, new RectangleF(x + 38f, y, w - 38f - 50f, h), sf);
-                // 正在发布时，右侧那格时间让位给「4/9」
-                bool mediaPub = _pubLink && _pub.Running;
+                // 发布中：胶囊这一条只报「正在跑的那一个应用」，一个一条；名字长了就流动
+                if (mediaPub)
+                    DrawScrollText(g, _pub.Current.Length > 0 ? _pub.Current : "正在检查改动…",
+                        _fPubNameS, Ink, new RectangleF(x + 38f, y, w - 38f - 54f, h), a, StringAlignment.Near);
+                else
+                {
+                    using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                    using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
+                        g.DrawString(_mTitle, _fNSub, b, new RectangleF(x + 38f, y, w - 38f - 50f, h), sf);
+                }
                 using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
                 using (SolidBrush b2 = new SolidBrush(Ca(mediaPub ? Warn : Ink3, a)))
-                    g.DrawString(mediaPub ? _pub.Badge : _clock, mediaPub ? _fTiny : _fTiny, b2, new RectangleF(x + w - 50f, y, 36f, h), sf2);
+                    g.DrawString(mediaPub ? _pub.Badge : _clock, mediaPub ? _fDate : _fTiny, b2, new RectangleF(x + w - 54f, y, 42f, h), sf2);
                 return;
             }
 
@@ -2022,15 +2081,14 @@ namespace DynamicIslandApp
             using (SolidBrush dot = new SolidBrush(Ca(dotC, a)))
                 g.FillEllipse(dot, x + 19f - r, cy - r, r * 2f, r * 2f);
 
-            // 正在发布：时间照常显示，右侧换成「已完成/总数」，一眼能看出在跑
+            // 正在发布：这一条整条只报「正在跑的那一个应用名」，右侧是「已完成/总数」
             if (pubOn)
             {
-                using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
-                using (SolidBrush b = new SolidBrush(Ca(Ink, a)))
-                    g.DrawString(_clock, _fDate, b, new RectangleF(x + 30f, y, w - 30f - 52f, h), sf);
+                DrawScrollText(g, _pub.Current.Length > 0 ? _pub.Current : "正在检查改动…",
+                    _fPubNameS, Ink, new RectangleF(x + 30f, y, w - 30f - 54f, h), a, StringAlignment.Near);
                 using (StringFormat sf2 = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap })
                 using (SolidBrush b2 = new SolidBrush(Ca(Warn, a)))
-                    g.DrawString(_pub.Badge, _fTiny, b2, new RectangleF(x + w - 48f, y, 34f, h), sf2);
+                    g.DrawString(_pub.Badge, _fDate, b2, new RectangleF(x + w - 50f, y, 40f, h), sf2);
                 return;
             }
 
@@ -2180,8 +2238,8 @@ namespace DynamicIslandApp
                 }
             }
 
-            float ny = y + 278f;
-            // 联动 · 自动发布器：正在发布 / 刚发完的 8 秒内，占住底部这一格
+            float ny = y + 272f;
+            // 联动 · 自动发布器：正在发布 / 刚发完的 8 秒内，占住底部这一整格（整宽）
             if (_pubLink && _pub.Live)
             {
                 DrawPublishBlock(g, x + p, ny, w - p * 2f, a);
@@ -2213,28 +2271,68 @@ namespace DynamicIslandApp
         }
 
         // ---------------- 联动：自动发布器进度 ----------------
-        void DrawPublishBlock(Graphics g, float px, float py, float pw, float a)        {
+        /// <summary>一行字：放得下就居中排好，放不下就横向流动（前后接一圈）</summary>
+        void DrawScrollText(Graphics g, string text, Font f, Color c, RectangleF r, float a, StringAlignment align)
+        {
+            if (string.IsNullOrEmpty(text) || r.Width <= 1f) return;
+            SizeF sz = g.MeasureString(text, f);
+            bool overflow = sz.Width > r.Width + 0.5f;
+            string key = text + "|" + ((int)r.Width).ToString();
+            if (key != _marqueeKey) { _marqueeKey = key; _marqueePos = 0f; _marqueeW = sz.Width; }
+            _marqueeOn = overflow;
+            using (SolidBrush b = new SolidBrush(Ca(c, a)))
+            {
+                if (!overflow)
+                {
+                    using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = align, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
+                        g.DrawString(text, f, b, r, sf);
+                    return;
+                }
+                float gap = 28f;
+                GraphicsState st = g.Save();
+                g.SetClip(r, CombineMode.Intersect);
+                using (StringFormat sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Near, FormatFlags = StringFormatFlags.NoWrap })
+                {
+                    float yy = r.Y + r.Height / 2f;
+                    g.DrawString(text, f, b, new PointF(r.X - _marqueePos, yy), sf);
+                    g.DrawString(text, f, b, new PointF(r.X - _marqueePos + sz.Width + gap, yy), sf);
+                }
+                g.Restore(st);
+            }
+        }
+
+        void DrawPublishBlock(Graphics g, float px, float py, float pw, float a)
+        {
             bool run = _pub.Running;
-            Color bar = run ? Warn : Good;
+            int fails = _pub.Fail;
+            Color bar = (run || fails > 0) ? Warn : Good;
+
+            // 一行标题：整宽铺满，右侧是「点我查看 / 打开」；有没改完的也写在标题里
             string head = run
-                ? ("自动发布器 · 发布中 " + _pub.Badge)
-                : ("自动发布器 · " + (_pub.Version.Length > 0 ? "已发布 " + _pub.Version : "本轮完成"));
+                ? ("自动发布器 · 发布中 " + _pub.Badge + (fails > 0 ? (" · " + fails + " 个没改完") : ""))
+                : (fails > 0
+                    ? ("自动发布器 · " + fails + " 个没改完")
+                    : ("自动发布器 · " + (_pub.Version.Length > 0 ? "已发布 " + _pub.Version : "本轮完成")));
             using (StringFormat sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
             using (SolidBrush b = new SolidBrush(Ca(bar, a)))
-                g.DrawString(head, _fTiny, b, new RectangleF(px, py, pw - 52f, 13f), sf);
+                g.DrawString(head, _fPubHead, b, new RectangleF(px, py, pw - 62f, 16f), sf);
 
             using (StringFormat sf2 = new StringFormat { Alignment = StringAlignment.Far })
             using (SolidBrush b2 = new SolidBrush(Ca(Ink3, a * 0.85f)))
-                g.DrawString(run ? "点我查看" : "打开", _fTiny, b2, new RectangleF(px + pw - 52f, py, 52f, 13f), sf2);
+                g.DrawString(run ? "点我查看" : "打开", _fPubHead, b2, new RectangleF(px + pw - 62f, py, 62f, 16f), sf2);
 
-            string sub = run
+            // 第二行：正在跑的那一个应用名，一个一条，放不下就流动
+            float barY = py + 44f;
+            float nameH = 22f;
+            float nameY = py + 17f;
+            string name = run
                 ? (_pub.Current.Length > 0 ? _pub.Current : "正在检查改动…")
-                : (_pub.TotalShown > 0 ? ("全部 " + _pub.TotalShown + " 个项目已跑完") : (_pub.Text.Length > 0 ? _pub.Text : "自动发布器 · 待命"));
-            using (StringFormat sf3 = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-            using (SolidBrush b3 = new SolidBrush(Ca(run ? Ink2 : Ink3, a)))
-                g.DrawString(sub, _fNSub, b3, new RectangleF(px, py + 15f, pw, 17f), sf3);
+                : (fails > 0 ? _pub.FailNames : (_pub.TotalShown > 0 ? ("全部 " + _pub.TotalShown + " 个项目已跑完") : (_pub.Text.Length > 0 ? _pub.Text : "待命")));
+            if (fails > 0 && _pub.FailNames.Length == 0) name = "有 " + fails + " 个没改完";
+            DrawScrollText(g, name, _fPubName, (fails > 0 && !run) ? Warn : (run ? Ink : Ink2),
+                new RectangleF(px, nameY, pw, nameH), a, StringAlignment.Near);
 
-            RectangleF track = new RectangleF(px, py + 36f, pw, 3f);
+            RectangleF track = new RectangleF(px, barY, pw, 3f);
             using (GraphicsPath tp = RRect(track, 1.5f))
             using (SolidBrush tb = new SolidBrush(Ca(Color.White, 0.10f * a)))
                 g.FillPath(tb, tp);
@@ -2253,7 +2351,7 @@ namespace DynamicIslandApp
             if (_mode != Mode.Expanded || !_pubLink || !_pub.Live) return false;
             float px = clientX / _scale - _geo.X;
             float py = clientY / _scale - _geo.Y;
-            return px >= 14f && px <= _geo.W - 14f && py >= 272f && py <= 322f;
+            return px >= 14f && px <= _geo.W - 14f && py >= 272f && py <= _geo.H - 6f;
         }
 
         void OpenAutoPublisher()

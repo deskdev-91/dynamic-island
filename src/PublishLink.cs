@@ -19,6 +19,9 @@ namespace DynamicIslandApp
         public string Current = "";
         public string Text = "";
         public string Version = "";
+        public int Fail;
+        public string FailNames = "";
+        public string Last = "";
         public DateTime At = DateTime.MinValue;
         public DateTime FinishedAt = DateTime.MinValue;
 
@@ -66,6 +69,9 @@ namespace DynamicIslandApp
                 Current = Str(raw, "current");
                 Text = Str(raw, "text");
                 Version = Str(raw, "version");
+                Fail = (int)Num(raw, "fail");
+                FailNames = Str(raw, "failNames");
+                Last = Str(raw, "last");
                 At = DateTime.Now;
                 if (State == "done") FinishedAt = At;
             }
