@@ -1,0 +1,12 @@
+# 构建产物与运行时状态
+*.exe
+*.zip
+preview/
+bin/
+obj/
+config.json
+
+# 临时自检图
+_chk*.png
+_p[0-9].png
+_render.log
